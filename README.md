@@ -99,4 +99,33 @@ The schema was designed and implemented using **best practices in database engin
 
 ![E-commerce Store ERD](./ecommerce_store.png)
 
-- **Sample SELECT queries** → Reporting queries for Retail, Finance, and Tech stakeholders.  
+- **Sample SELECT queries** → Reporting queries for Retail, Finance, and Tech stakeholders
+-- Finance: Total revenue per month
+```
+SELECT DATE_FORMAT(created_at, '%Y-%m') AS month,
+       SUM(amount) AS total_revenue
+FROM payments
+GROUP BY month;
+```
+-- Retail Managers: Top 5 products by sales
+```
+SELECT p.name, SUM(oi.quantity) AS total_sold
+FROM order_items oi
+JOIN product_variants pv ON oi.variant_id = pv.id
+JOIN products p ON pv.product_id = p.id
+GROUP BY p.name
+ORDER BY total_sold DESC
+LIMIT 5;
+```
+
+-- Tech Teams: Payment integrity check
+```
+SELECT o.id AS order_id,
+       SUM(oi.quantity * oi.unit_price) AS expected_total,
+       SUM(py.amount) AS total_paid
+FROM orders o
+JOIN order_items oi ON o.id = oi.order_id
+LEFT JOIN payments py ON o.id = py.order_id
+GROUP BY o.id
+HAVING total_paid <> expected_total;
+```
