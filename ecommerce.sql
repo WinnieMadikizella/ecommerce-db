@@ -1,450 +1,252 @@
 -- E-commerce Store Relational Database
--- Full-featured schema with keys, constraints, and relationships
-
-DROP DATABASE IF EXISTS ecommerce_store;
-
-CREATE DATABASE ecommerce_store
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_0900_ai_ci;
-  
+-- Normalized & Production-ready version
+-- Author: Winnie Madikizella
+-- =======================================================
+-- 1. Create database
+CREATE DATABASE ecommerce_store;
 USE ecommerce_store;
 
--- REFERENCE / LOOKUP TABLES
--- Order statuses (lookup) – helps avoid fragile ENUMs
+-- 2. Lookup Tables
+-- Currencies (e.g., USD, KES, EUR)
+CREATE TABLE currencies (
+    code VARCHAR(10) PRIMARY KEY,
+    name VARCHAR(50) NOT NULL UNIQUE
+);
+
+-- Payment Methods (e.g., Card, Mpesa, PayPal)
+CREATE TABLE payment_methods (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    method_name VARCHAR(50) NOT NULL UNIQUE
+);
+
+-- Payment Statuses (e.g., pending, completed, failed)
+CREATE TABLE payment_statuses (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    status_name VARCHAR(50) NOT NULL UNIQUE
+);
+
+-- Order Statuses (e.g., pending, shipped, delivered, cancelled)
 CREATE TABLE order_statuses (
-  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  code         VARCHAR(40) NOT NULL UNIQUE,    -- e.g., PENDING, PAID, SHIPPED, DELIVERED, CANCELLED, REFUNDED
-  description  VARCHAR(255) NULL,
-  PRIMARY KEY (id)
-) ENGINE=InnoDB;
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    status_name VARCHAR(50) NOT NULL UNIQUE
+);
 
--- user roles (simple one-to-many to users)
-CREATE TABLE roles (
-  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  name        VARCHAR(50) NOT NULL UNIQUE,     -- e.g., CUSTOMER, ADMIN
-  PRIMARY KEY (id)
-) ENGINE=InnoDB;
+-- 3. Core Business Tables
 
--- country codes
-CREATE TABLE countries (
-  code        CHAR(2) NOT NULL,                -- e.g., 'US', 'KE'
-  name        VARCHAR(100) NOT NULL,
-  PRIMARY KEY (code),
-  UNIQUE KEY uk_countries_name (name)
-) ENGINE=InnoDB;
-
--- Seed a few common statuses and countries
-INSERT IGNORE INTO order_statuses (id, code, description) VALUES
-  (1,'PENDING','Awaiting payment'),
-  (2,'PAID','Payment received'),
-  (3,'SHIPPED','Order shipped'),
-  (4,'DELIVERED','Delivered to customer'),
-  (5,'CANCELLED','Order cancelled'),
-  (6,'REFUNDED','Order refunded');
-INSERT IGNORE INTO countries (code,name) VALUES ('US','United States'),('KE','Kenya'),('GB','United Kingdom');
-
--- USERS & PROFILES 
+-- Users (customers)
 CREATE TABLE users (
-  id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  email            VARCHAR(255) NOT NULL,
-  password_hash    VARCHAR(255) NOT NULL,
-  role_id          BIGINT UNSIGNED NULL,
-  is_active        TINYINT(1) NOT NULL DEFAULT 1,
-  created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_users_email (email),
-  KEY idx_users_role_id (role_id),
-  CONSTRAINT fk_users_role
-    FOREIGN KEY (role_id) REFERENCES roles(id)
-    ON UPDATE RESTRICT ON DELETE SET NULL
-) ENGINE=InnoDB;
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    email VARCHAR(150) NOT NULL UNIQUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- One-to-One relationship: each user has exactly one profile row
-CREATE TABLE customer_profiles (
-  user_id        BIGINT UNSIGNED NOT NULL,      -- PK is also FK -> strict 1:1
-  first_name     VARCHAR(100) NOT NULL,
-  last_name      VARCHAR(100) NOT NULL,
-  phone          VARCHAR(30) NULL,
-  date_of_birth  DATE NULL,
-  PRIMARY KEY (user_id),
-  UNIQUE KEY uk_profiles_phone (phone),
-  CONSTRAINT fk_profiles_user
-    FOREIGN KEY (user_id) REFERENCES users(id)
-    ON UPDATE CASCADE ON DELETE CASCADE
-) ENGINE=InnoDB;
- 
--- Addresses belonging to users; orders will reference these
-CREATE TABLE addresses (
-  id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  user_id        BIGINT UNSIGNED NOT NULL,
-  label          VARCHAR(100) NULL,             -- e.g., "Home", "Office"
-  line1          VARCHAR(255) NOT NULL,
-  line2          VARCHAR(255) NULL,
-  city           VARCHAR(100) NOT NULL,
-  state          VARCHAR(100) NULL,
-  postal_code    VARCHAR(30) NULL,
-  country_code   CHAR(2) NOT NULL,
-  created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  KEY idx_addresses_user_id (user_id),
-  KEY idx_addresses_country (country_code),
-  CONSTRAINT fk_addresses_user
-    FOREIGN KEY (user_id) REFERENCES users(id)
-    ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT fk_addresses_country
-    FOREIGN KEY (country_code) REFERENCES countries(code)
-    ON UPDATE RESTRICT ON DELETE RESTRICT
-) ENGINE=InnoDB;
-
--- CATALOG: PRODUCTS, VARIANTS, CATEGORIES, TAGS
--- Hierarchical categories (self-referencing for tree/parent-child)
-CREATE TABLE categories (
-  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  name          VARCHAR(150) NOT NULL,
-  slug          VARCHAR(180) NOT NULL UNIQUE,
-  parent_id     BIGINT UNSIGNED NULL,
-  created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_categories_name (name),
-  KEY idx_categories_parent (parent_id),
-  CONSTRAINT fk_categories_parent
-    FOREIGN KEY (parent_id) REFERENCES categories(id)
-    ON UPDATE CASCADE ON DELETE SET NULL
-) ENGINE=InnoDB;
-
--- Simple tags
-CREATE TABLE tags (
-  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  name          VARCHAR(100) NOT NULL UNIQUE,
-  created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (id)
-) ENGINE=InnoDB;
-
--- Core product info (no SKU/price here; those live on variants)
+-- Products (catalog)
 CREATE TABLE products (
-  id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  name           VARCHAR(255) NOT NULL,
-  slug           VARCHAR(255) NOT NULL UNIQUE,
-  description    TEXT NULL,
-  brand          VARCHAR(120) NULL,
-  is_active      TINYINT(1) NOT NULL DEFAULT 1,
-  created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  FULLTEXT KEY ft_products_name_desc (name, description)  -- enables simple search
-) ENGINE=InnoDB;
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(150) NOT NULL,
+    description TEXT,
+    category VARCHAR(100),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- One-to-One: details per product (example of strict one-to-one)
-CREATE TABLE product_details (
-  product_id        BIGINT UNSIGNED NOT NULL,    -- PK=FK
-  weight_grams      INT UNSIGNED NULL,
-  length_cm         DECIMAL(6,2) NULL,
-  width_cm          DECIMAL(6,2) NULL,
-  height_cm         DECIMAL(6,2) NULL,
-  warranty_months   INT UNSIGNED NULL,
-  PRIMARY KEY (product_id),
-  CONSTRAINT fk_details_product
-    FOREIGN KEY (product_id) REFERENCES products(id)
-    ON UPDATE CASCADE ON DELETE CASCADE,
-  CHECK (weight_grams IS NULL OR weight_grams >= 0),
-  CHECK (warranty_months IS NULL OR warranty_months >= 0)
-) ENGINE=InnoDB;
-
--- Variants hold sellable SKUs with price & stock (one-to-many from products)
+-- Product Variants (different sizes/colors of a product)
 CREATE TABLE product_variants (
-  id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  product_id       BIGINT UNSIGNED NOT NULL,
-  sku              VARCHAR(100) NOT NULL,
-  currency_code    CHAR(3) NOT NULL DEFAULT 'USD',
-  price            DECIMAL(10,2) NOT NULL,
-  compare_at_price DECIMAL(10,2) NULL,
-  stock_qty        INT NOT NULL DEFAULT 0,
-  attributes       JSON NULL,                   -- e.g., {"color":"Red","size":"M"}
-  is_active        TINYINT(1) NOT NULL DEFAULT 1,
-  created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_variants_sku (sku),
-  KEY idx_variants_product_id (product_id),
-  CONSTRAINT fk_variants_product
-    FOREIGN KEY (product_id) REFERENCES products(id)
-    ON UPDATE CASCADE ON DELETE CASCADE,
-  CHECK (price >= 0),
-  CHECK (compare_at_price IS NULL OR compare_at_price >= 0),
-  CHECK (stock_qty >= 0)
-) ENGINE=InnoDB;
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    product_id INT NOT NULL,
+    variant_name VARCHAR(100) NOT NULL,
+    price DECIMAL(10,2) NOT NULL,
+    stock_qty INT NOT NULL DEFAULT 0,
+    currency_code VARCHAR(10) NOT NULL,
+    CONSTRAINT fk_variant_product FOREIGN KEY (product_id) 
+        REFERENCES products(id)
+        ON UPDATE CASCADE 
+        ON DELETE CASCADE,        -- delete variants if product is removed
+    CONSTRAINT fk_variant_currency FOREIGN KEY (currency_code) 
+        REFERENCES currencies(code)
+        ON UPDATE CASCADE 
+        ON DELETE RESTRICT        -- prevent deleting a currency if variants exist
+);
 
--- Product images (one-to-many)
-CREATE TABLE product_images (
-  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  product_id    BIGINT UNSIGNED NOT NULL,
-  url           VARCHAR(500) NOT NULL,
-  alt_text      VARCHAR(255) NULL,
-  position      INT UNSIGNED NOT NULL DEFAULT 1,
-  PRIMARY KEY (id),
-  KEY idx_images_product_id (product_id),
-  CONSTRAINT fk_images_product
-    FOREIGN KEY (product_id) REFERENCES products(id)
-    ON UPDATE CASCADE ON DELETE CASCADE
-) ENGINE=InnoDB;
-
--- Many-to-many: products <-> categories
-CREATE TABLE product_categories (
-  product_id    BIGINT UNSIGNED NOT NULL,
-  category_id   BIGINT UNSIGNED NOT NULL,
-  PRIMARY KEY (product_id, category_id),
-  KEY idx_pc_category (category_id),
-  CONSTRAINT fk_pc_product
-    FOREIGN KEY (product_id) REFERENCES products(id)
-    ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT fk_pc_category
-    FOREIGN KEY (category_id) REFERENCES categories(id)
-    ON UPDATE CASCADE ON DELETE RESTRICT
-) ENGINE=InnoDB;
-
--- Many-to-many: products <-> tags
-CREATE TABLE product_tags (
-  product_id    BIGINT UNSIGNED NOT NULL,
-  tag_id        BIGINT UNSIGNED NOT NULL,
-  PRIMARY KEY (product_id, tag_id),
-  KEY idx_pt_tag (tag_id),
-  CONSTRAINT fk_pt_product
-    FOREIGN KEY (product_id) REFERENCES products(id)
-    ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT fk_pt_tag
-    FOREIGN KEY (tag_id) REFERENCES tags(id)
-    ON UPDATE CASCADE ON DELETE RESTRICT
-) ENGINE=InnoDB;
-
--- CARTS (pre-order)
-
-CREATE TABLE carts (
-  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  user_id       BIGINT UNSIGNED NOT NULL,
-  created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_carts_user (user_id),            -- 1 active cart per user (simple rule)
-  KEY idx_carts_user (user_id),
-  CONSTRAINT fk_carts_user
-    FOREIGN KEY (user_id) REFERENCES users(id)
-    ON UPDATE CASCADE ON DELETE CASCADE
-) ENGINE=InnoDB;
-
-CREATE TABLE cart_items (
-  cart_id            BIGINT UNSIGNED NOT NULL,
-  product_variant_id BIGINT UNSIGNED NOT NULL,
-  quantity           INT NOT NULL DEFAULT 1,
-  added_at           TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (cart_id, product_variant_id),
-  KEY idx_ci_variant (product_variant_id),
-  CONSTRAINT fk_ci_cart
-    FOREIGN KEY (cart_id) REFERENCES carts(id)
-    ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT fk_ci_variant
-    FOREIGN KEY (product_variant_id) REFERENCES product_variants(id)
-    ON UPDATE CASCADE ON DELETE RESTRICT,
-  CHECK (quantity > 0)
-) ENGINE=InnoDB;
-
--- ORDERS, ORDER ITEMS, PAYMENTS, SHIPMENTS
-
+-- Orders
 CREATE TABLE orders (
-  id                   BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  order_number         VARCHAR(50) NOT NULL,               -- human-friendly order no.
-  user_id              BIGINT UNSIGNED NOT NULL,
-  status_id            BIGINT UNSIGNED NOT NULL DEFAULT 1, -- default PENDING
-  currency_code        CHAR(3) NOT NULL DEFAULT 'USD',
-  subtotal_amount      DECIMAL(12,2) NOT NULL DEFAULT 0,
-  shipping_amount      DECIMAL(12,2) NOT NULL DEFAULT 0,
-  tax_amount           DECIMAL(12,2) NOT NULL DEFAULT 0,
-  discount_amount      DECIMAL(12,2) NOT NULL DEFAULT 0,
-  total_amount         DECIMAL(12,2) GENERATED ALWAYS AS 
-                        (subtotal_amount + shipping_amount + tax_amount - discount_amount) STORED,
-  shipping_address_id  BIGINT UNSIGNED NULL,
-  billing_address_id   BIGINT UNSIGNED NULL,
-  placed_at            DATETIME NULL,
-  created_at           TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at           TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_orders_order_number (order_number),
-  KEY idx_orders_user_id (user_id),
-  KEY idx_orders_status_id (status_id),
-  KEY idx_orders_shipping_addr (shipping_address_id),
-  KEY idx_orders_billing_addr (billing_address_id),
-  CONSTRAINT fk_orders_user
-    FOREIGN KEY (user_id) REFERENCES users(id)
-    ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT fk_orders_status
-    FOREIGN KEY (status_id) REFERENCES order_statuses(id)
-    ON UPDATE RESTRICT ON DELETE RESTRICT,
-  CONSTRAINT fk_orders_shipping_address
-    FOREIGN KEY (shipping_address_id) REFERENCES addresses(id)
-    ON UPDATE CASCADE ON DELETE SET NULL,
-  CONSTRAINT fk_orders_billing_address
-    FOREIGN KEY (billing_address_id) REFERENCES addresses(id)
-    ON UPDATE CASCADE ON DELETE SET NULL,
-  CHECK (subtotal_amount >= 0 AND shipping_amount >= 0 AND tax_amount >= 0 AND discount_amount >= 0)
-) ENGINE=InnoDB;
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    status_id INT NOT NULL,
+    currency_code VARCHAR(10) NOT NULL,
+    payment_method_id INT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_orders_user FOREIGN KEY (user_id) 
+        REFERENCES users(id)
+        ON UPDATE CASCADE 
+        ON DELETE RESTRICT,       -- keep user_id in sync, prevent deleting users with orders
+    CONSTRAINT fk_orders_status FOREIGN KEY (status_id) 
+        REFERENCES order_statuses(id)
+        ON UPDATE CASCADE 
+        ON DELETE RESTRICT,
+    CONSTRAINT fk_orders_currency FOREIGN KEY (currency_code) 
+        REFERENCES currencies(code)
+        ON UPDATE CASCADE 
+        ON DELETE RESTRICT,
+    CONSTRAINT fk_orders_payment_method FOREIGN KEY (payment_method_id) 
+        REFERENCES payment_methods(id)
+        ON UPDATE CASCADE 
+        ON DELETE RESTRICT
+);
 
+-- Order Items
 CREATE TABLE order_items (
-  order_id            BIGINT UNSIGNED NOT NULL,
-  product_variant_id  BIGINT UNSIGNED NOT NULL,
-  quantity            INT NOT NULL,
-  unit_price          DECIMAL(10,2) NOT NULL,   -- copied from variant at time of purchase
-  line_total          DECIMAL(12,2) GENERATED ALWAYS AS (quantity * unit_price) STORED,
-  PRIMARY KEY (order_id, product_variant_id),
-  KEY idx_oi_variant (product_variant_id),
-  CONSTRAINT fk_oi_order
-    FOREIGN KEY (order_id) REFERENCES orders(id)
-    ON UPDATE CASCADE ON DELETE CASCADE,
-  CONSTRAINT fk_oi_variant
-    FOREIGN KEY (product_variant_id) REFERENCES product_variants(id)
-    ON UPDATE CASCADE ON DELETE RESTRICT,
-  CHECK (quantity > 0),
-  CHECK (unit_price >= 0)
-) ENGINE=InnoDB;
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    order_id INT NOT NULL,
+    variant_id INT NOT NULL,
+    quantity INT NOT NULL CHECK (quantity > 0),
+    unit_price DECIMAL(10,2) NOT NULL,
+    CONSTRAINT fk_order_items_order FOREIGN KEY (order_id) 
+        REFERENCES orders(id)
+        ON UPDATE CASCADE 
+        ON DELETE CASCADE,        -- delete items if order is deleted
+    CONSTRAINT fk_order_items_variant FOREIGN KEY (variant_id) 
+        REFERENCES product_variants(id)
+        ON UPDATE CASCADE 
+        ON DELETE RESTRICT        -- prevent deleting variant if tied to orders
+);
 
--- Payments: one-to-many to orders (allows split payments/refunds)
+-- Payments
 CREATE TABLE payments (
-  id                     BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  order_id               BIGINT UNSIGNED NOT NULL,
-  amount                 DECIMAL(12,2) NOT NULL,
-  currency_code          CHAR(3) NOT NULL DEFAULT 'USD',
-  method                 VARCHAR(60) NOT NULL,             -- e.g., 'CARD','MPESA','PAYPAL'
-  status                 VARCHAR(40) NOT NULL,             -- e.g., 'AUTHORIZED','CAPTURED','REFUNDED','FAILED'
-  transaction_reference  VARCHAR(100) NULL UNIQUE,
-  paid_at                DATETIME NULL,
-  created_at             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  KEY idx_payments_order_id (order_id),
-  CONSTRAINT fk_payments_order
-    FOREIGN KEY (order_id) REFERENCES orders(id)
-    ON UPDATE CASCADE ON DELETE CASCADE,
-  CHECK (amount >= 0)
-) ENGINE=InnoDB;
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    order_id INT NOT NULL,
+    amount DECIMAL(10,2) NOT NULL,
+    currency_code VARCHAR(10) NOT NULL,
+    payment_method_id INT NOT NULL,
+    status_id INT NOT NULL,
+    paid_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_payments_order FOREIGN KEY (order_id) 
+        REFERENCES orders(id)
+        ON UPDATE CASCADE 
+        ON DELETE CASCADE,        -- delete payment if order is deleted
+    CONSTRAINT fk_payments_currency FOREIGN KEY (currency_code) 
+        REFERENCES currencies(code)
+        ON UPDATE CASCADE 
+        ON DELETE RESTRICT,
+    CONSTRAINT fk_payments_method FOREIGN KEY (payment_method_id) 
+        REFERENCES payment_methods(id)
+        ON UPDATE CASCADE 
+        ON DELETE RESTRICT,
+    CONSTRAINT fk_payments_status FOREIGN KEY (status_id) 
+        REFERENCES payment_statuses(id)
+        ON UPDATE CASCADE 
+        ON DELETE RESTRICT
+);
 
--- Shipments: one-to-many to orders
-CREATE TABLE shipments (
-  id                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  order_id          BIGINT UNSIGNED NOT NULL,
-  carrier           VARCHAR(80) NOT NULL,         -- e.g., 'DHL','UPS'
-  tracking_number   VARCHAR(120) NULL UNIQUE,
-  shipped_at        DATETIME NULL,
-  delivered_at      DATETIME NULL,
-  created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  KEY idx_shipments_order_id (order_id),
-  CONSTRAINT fk_shipments_order
-    FOREIGN KEY (order_id) REFERENCES orders(id)
-    ON UPDATE CASCADE ON DELETE CASCADE
-) ENGINE=InnoDB;
+-- 4. Indexing & Performance Suggestions
+CREATE INDEX idx_orders_created_at ON orders(created_at);
 
--- INVENTORY AUDIT 
+CREATE INDEX idx_product_variants_stock ON product_variants(product_id, stock_qty);
 
-CREATE TABLE inventory_transactions (
-  id                   BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  product_variant_id   BIGINT UNSIGNED NOT NULL,
-  change_qty           INT NOT NULL,                  -- can be positive or negative
-  reason               VARCHAR(120) NOT NULL,         -- e.g., 'ORDER_PLACED','ORDER_CANCELLED','MANUAL_ADJUST','RECEIVED_STOCK'
-  reference_order_id   BIGINT UNSIGNED NULL,
-  occurred_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  KEY idx_it_variant (product_variant_id),
-  KEY idx_it_ref_order (reference_order_id),
-  CONSTRAINT fk_it_variant
-    FOREIGN KEY (product_variant_id) REFERENCES product_variants(id)
-    ON UPDATE CASCADE ON DELETE RESTRICT,
-  CONSTRAINT fk_it_order
-    FOREIGN KEY (reference_order_id) REFERENCES orders(id)
-    ON UPDATE CASCADE ON DELETE SET NULL
-) ENGINE=InnoDB;
+-- 5 Sample Seed Data
+-- Lookup data
+INSERT INTO currencies (code, name) VALUES
+('USD', 'US Dollar'),
+('KES', 'Kenyan Shilling'),
+('EUR', 'Euro');
 
--- Trigger example: decrement/increment stock when order_items change (simplified)
--- NOTE: This is a minimal demo; real systems handle backorders, reservations, etc.
+INSERT INTO payment_methods (method_name) VALUES
+('Credit Card'),
+('Mpesa'),
+('PayPal');
 
-DELIMITER $$
-CREATE TRIGGER trg_after_order_item_insert
-AFTER INSERT ON order_items
-FOR EACH ROW
-BEGIN
-  UPDATE product_variants
-  SET stock_qty = stock_qty - NEW.quantity
-  WHERE id = NEW.product_variant_id;
-  
-  INSERT INTO inventory_transactions (product_variant_id, change_qty, reason, reference_order_id, occurred_at)
-  VALUES (NEW.product_variant_id, -NEW.quantity, 'ORDER_PLACED', NEW.order_id, NOW());
-END$$
-DELIMITER ;
+INSERT INTO payment_statuses (status_name) VALUES
+('Pending'),
+('Completed'),
+('Failed');
 
-DELIMITER $$
-CREATE TRIGGER trg_after_order_item_delete
-AFTER DELETE ON order_items
-FOR EACH ROW
-BEGIN
-  UPDATE product_variants
-  SET stock_qty = stock_qty + OLD.quantity
-  WHERE id = OLD.product_variant_id;
+INSERT INTO order_statuses (status_name) VALUES
+('Pending'),
+('Shipped'),
+('Delivered'),
+('Cancelled');
 
-  INSERT INTO inventory_transactions (product_variant_id, change_qty, reason, reference_order_id, occurred_at)
-  VALUES (OLD.product_variant_id, OLD.quantity, 'ORDER_ITEM_REMOVED', OLD.order_id, NOW());
-END$$
-DELIMITER ;
+-- Users
+INSERT INTO users (name, email) VALUES
+('Alice Johnson', 'alice@example.com'),
+('Brian Otieno', 'brian@example.com');
 
--- SANE DEFAULTS / DEMO ROWS (optional)
+-- Products & Variants
+INSERT INTO products (name, description, category) VALUES
+('Laptop', 'High-performance business laptop', 'Electronics'),
+('Running Shoes', 'Lightweight running shoes', 'Footwear');
 
-INSERT IGNORE INTO roles (id, name) VALUES (1,'CUSTOMER'), (2,'ADMIN');
+INSERT INTO product_variants (product_id, variant_name, price, stock_qty, currency_code) VALUES
+(1, 'Laptop - 16GB RAM', 1200.00, 10, 'USD'),
+(1, 'Laptop - 32GB RAM', 1500.00, 5, 'USD'),
+(2, 'Shoes - Size 42', 80.00, 20, 'USD'),
+(2, 'Shoes - Size 44', 80.00, 15, 'USD');
 
--- Demo user + profile (password hash is placeholder text)
-INSERT IGNORE INTO users (id, email, password_hash, role_id) VALUES
-  (1, 'demo@shop.test', '$2y$12$examplehashONLY', 1);
-INSERT IGNORE INTO customer_profiles (user_id, first_name, last_name, phone) VALUES
-  (1, 'Demo', 'User', '+254700000000');
+-- Orders
+INSERT INTO orders (user_id, status_id, currency_code, payment_method_id) VALUES
+(1, 1, 'USD', 1),
+(2, 2, 'USD', 2);
 
--- A couple of categories/tags/products to show relationships
-INSERT IGNORE INTO categories (id,name,slug,parent_id) VALUES
-  (1,'Electronics','electronics',NULL),
-  (2,'Phones','phones',1);
-INSERT IGNORE INTO tags (id,name) VALUES (1,'New'),(2,'Sale');
+-- Order Items
+INSERT INTO order_items (order_id, variant_id, quantity, unit_price) VALUES
+(1, 1, 1, 1200.00),
+(2, 3, 2, 80.00);
 
-INSERT IGNORE INTO products (id,name,slug,description,brand) VALUES
-  (1,'Acme SmartPhone X','acme-smartphone-x','A powerful smartphone.','Acme');
+-- Payments
+INSERT INTO payments (order_id, amount, currency_code, payment_method_id, status_id) VALUES
+(1, 1200.00, 'USD', 1, 2),
+(2, 160.00, 'USD', 2, 2);
 
-INSERT IGNORE INTO product_details (product_id,weight_grams,length_cm,width_cm,height_cm,warranty_months) VALUES
-  (1, 180, 15.1, 7.3, 0.8, 24);
+-- End of Schema + Demo Data
+-- =======================================================
 
-INSERT IGNORE INTO product_variants (id,product_id,sku,currency_code,price,compare_at_price,stock_qty,attributes) VALUES
-  (1,1,'ACMEX-BLK-128','USD',699.00,749.00,50, JSON_OBJECT('color','Black','storage','128GB')),
-  (2,1,'ACMEX-BLU-256','USD',799.00, NULL, 25, JSON_OBJECT('color','Blue','storage','256GB'));
+-- 6 Sample Reporting Queries
 
-INSERT IGNORE INTO product_images (id,product_id,url,alt_text,position) VALUES
-  (1,1,'https://example.com/images/acme-x-front.jpg','Front view',1);
+-- Retail Managers: Check product stock levels
+SELECT p.name AS product,
+       v.variant_name,
+       v.stock_qty,
+       v.price,
+       v.currency_code
+FROM product_variants v
+JOIN products p ON v.product_id = p.id
+ORDER BY v.stock_qty ASC;
 
-INSERT IGNORE INTO product_categories (product_id,category_id) VALUES (1,2);
-INSERT IGNORE INTO product_tags (product_id,tag_id) VALUES (1,1);
+-- Finance Teams: Monthly revenue report
+SELECT DATE_FORMAT(paid_at, '%Y-%m') AS month,
+       SUM(amount) AS total_revenue,
+       c.name AS currency
+FROM payments pm
+JOIN currencies c ON pm.currency_code = c.code
+WHERE pm.status_id = (SELECT id FROM payment_statuses WHERE status_name = 'Completed')
+GROUP BY month, currency
+ORDER BY month DESC;
 
-INSERT IGNORE INTO addresses (id,user_id,label,line1,city,country_code) VALUES
-  (1,1,'Home','123 Kijiji Lane','Nairobi','KE');
+-- Customer Orders Overview
+SELECT u.name AS customer,
+       o.id AS order_id,
+       s.status_name AS order_status,
+       SUM(oi.quantity * oi.unit_price) AS order_total,
+       c.name AS currency,
+       pm.status_name AS payment_status
+FROM orders o
+JOIN users u ON o.user_id = u.id
+JOIN order_statuses s ON o.status_id = s.id
+JOIN order_items oi ON o.id = oi.order_id
+JOIN currencies c ON o.currency_code = c.code
+JOIN payments py ON py.order_id = o.id
+JOIN payment_statuses pm ON py.status_id = pm.id
+GROUP BY o.id, u.name, s.status_name, c.name, pm.status_name
+ORDER BY o.created_at DESC;
 
-INSERT IGNORE INTO carts (id,user_id) VALUES (1,1);
-INSERT IGNORE INTO cart_items (cart_id,product_variant_id,quantity) VALUES (1,1,1);
-
--- Example order to show links; values for amounts are computed where generated
-INSERT IGNORE INTO orders (id,order_number,user_id,status_id,currency_code,subtotal_amount,shipping_amount,tax_amount,discount_amount,shipping_address_id,billing_address_id,placed_at)
-VALUES (1,'ORD-10001',1,2,'USD',699.00,10.00,0.00,0.00,1,1,NOW());
-
-INSERT IGNORE INTO order_items (order_id,product_variant_id,quantity,unit_price) VALUES
-  (1,1,1,699.00);
-
-INSERT IGNORE INTO payments (id,order_id,amount,currency_code,method,status,transaction_reference,paid_at)
-VALUES (1,1,709.00,'USD','CARD','CAPTURED','TXN-ABC-123',NOW());
-
-INSERT IGNORE INTO shipments (id,order_id,carrier,tracking_number,shipped_at)
-VALUES (1,1,'DHL','DHL123456789',NOW());
-
+-- Tech Teams: Order-to-payment integrity check
+SELECT o.id AS order_id,
+       COUNT(DISTINCT py.id) AS payment_count,
+       SUM(py.amount) AS total_paid,
+       SUM(oi.quantity * oi.unit_price) AS expected_total
+FROM orders o
+LEFT JOIN payments py ON o.id = py.order_id
+JOIN order_items oi ON o.id = oi.order_id
+GROUP BY o.id
+HAVING total_paid <> expected_total;
 
