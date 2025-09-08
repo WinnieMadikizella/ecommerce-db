@@ -69,11 +69,11 @@ The schema was designed and implemented using **best practices in database engin
 - Schema design must balance **performance vs. scalability** for long-term use.  
 
 ### Recommendations (per stakeholder)  
-- **Retail Managers** → Use schema for sales analysis & demand forecasting to reduce stockouts.  
-- **Finance Teams** → Automate reconciliation and revenue tracking from payments for audit compliance.  
-- **Marketing Teams** → Segment customers and tailor campaigns using order histories.  
-- **Tech Teams** → Integrate schema with web/mobile apps & APIs for real-time transactions.  
-- **Executives & Investors** → Leverage analytics to guide expansion, track ROI, and evaluate performance.  
+- **Retail Managers** - Use schema for sales analysis & demand forecasting to reduce stockouts.  
+- **Finance Teams** - Automate reconciliation and revenue tracking from payments for audit compliance.  
+- **Marketing Teams** - Segment customers and tailor campaigns using order histories.  
+- **Tech Teams** - Integrate schema with web/mobile apps & APIs for real-time transactions.  
+- **Executives & Investors** - Leverage analytics to guide expansion, track ROI, and evaluate performance.  
 
 ---
 
@@ -101,14 +101,14 @@ The schema was designed and implemented using **best practices in database engin
 
 - **Sample SELECT queries** → Reporting queries for Retail, Finance, and Tech stakeholders
 -- Finance: Total revenue per month
-```
+```sql
 SELECT DATE_FORMAT(created_at, '%Y-%m') AS month,
        SUM(amount) AS total_revenue
 FROM payments
 GROUP BY month;
 ```
 -- Retail Managers: Top 5 products by sales
-```
+```sql
 SELECT p.name, SUM(oi.quantity) AS total_sold
 FROM order_items oi
 JOIN product_variants pv ON oi.variant_id = pv.id
@@ -119,7 +119,7 @@ LIMIT 5;
 ```
 
 -- Tech Teams: Payment integrity check
-```
+```sql
 SELECT o.id AS order_id,
        SUM(oi.quantity * oi.unit_price) AS expected_total,
        SUM(py.amount) AS total_paid
